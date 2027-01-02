@@ -1,0 +1,118 @@
+choice KeyAdmission
+  Answer
+  Unknown
+  Run
+end
+
+choice Standing
+  Pending
+  Sent
+  Uncertain
+  Completed
+  Failed
+  Cancelled
+end
+
+choice ReconcileOutcome
+  Confirmed
+  ProvenNotExecuted
+  StillUncertain
+end
+
+choice Reconciled
+  Unclaimed
+  Already
+  Conflicting
+  Complete
+  Resend
+  Hold
+end
+
+function retires(issued: Int, mark: Int) returns Bool
+  ensures result == (issued < mark)
+  ensures issued != 9223372036854775807 or not result
+  return issued < mark
+end
+
+function raised(mark: Option<Int>, before: Int) returns Int
+  ensures result >= before and result >= unwrapOr(mark, before)
+  ensures result == before or mark == Some(result)
+  let prior = unwrapOr(mark, before)
+  if prior > before
+    return prior
+  end
+  return before
+end
+
+function admitKey(receipt: Bool, issued: Int, mark: Option<Int>) returns KeyAdmission
+  ensures (result == Answer) == receipt
+  ensures (result == Unknown) == (not receipt and issued < unwrapOr(mark, issued))
+  ensures issued != 9223372036854775807 or result != Unknown
+  if receipt
+    return Answer
+  end
+  if retires(issued, unwrapOr(mark, issued))
+    return Unknown
+  end
+  return Run
+end
+
+function reconcile(state: Standing, report: ReconcileOutcome) returns Reconciled
+  ensures (result == Unclaimed) == (state == Pending)
+  ensures (result == Resend) == (report == ProvenNotExecuted and (state == Sent or state == Uncertain))
+  ensures (result == Complete) == (report == Confirmed and (state == Sent or state == Uncertain))
+  ensures (result == Hold) == (report == StillUncertain and state == Sent)
+  ensures result != Conflicting or state == Completed or state == Failed or state == Cancelled
+  ensures (state != Completed and state != Failed and state != Cancelled) or result == Already or result == Conflicting
+  if state == Pending
+    return Unclaimed
+  end
+  if state == Completed or state == Failed or state == Cancelled
+    if report == StillUncertain or ((state == Completed) == (report == Confirmed))
+      return Already
+    end
+    return Conflicting
+  end
+  if report == Confirmed
+    return Complete
+  end
+  if report == ProvenNotExecuted
+    return Resend
+  end
+  if state == Uncertain
+    return Already
+  end
+  return Hold
+end
+
+function doubled(d: UInt64, cap: UInt64) returns UInt64
+  requires d > 0 and d <= cap
+  ensures d <= result and result <= cap
+  ensures d < cap - d or result == cap
+  ensures d >= cap - d or result == d + d
+  if d >= cap - d
+    return cap
+  end
+  return d + d
+end
+
+function jitter(d: UInt64, hash: UInt64) returns UInt64
+  requires d > 0
+  ensures result >= d - d / 2 and result <= d
+  let half = d / 2
+  return d - half + hash % (half + 1)
+end
+
+function retryDelay(base: UInt64, cap: UInt64, n: UInt32, hash: UInt64) returns UInt64
+  requires base > 0 and base <= cap
+  ensures result > 0 and result <= cap and result >= base - base / 2
+  ensures n > 1 or result == jitter(base, hash)
+  ensures n < 2 or base < cap - base or result == jitter(cap, hash)
+  var d = base
+  var i = 1
+  while i < (n as Int) and i <= 64 and d < cap
+    d = doubled(d, cap)
+    i = i + 1
+  end
+  return jitter(d, hash)
+end

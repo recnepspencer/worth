@@ -1,0 +1,75 @@
+choice EdgeRule
+  Owned
+  Cascade
+  Block
+  Detach
+end
+
+record CascadeEdge
+  source: Int
+  target: Int
+  rule: EdgeRule
+end
+
+function edgeAllows(rule: EdgeRule, src: Bool, dst: Bool) returns Bool
+  ensures rule != Owned or result == (not src or dst)
+  ensures (rule != Cascade and rule != Block) or result == (not dst or src)
+  ensures rule != Detach or result
+  return match rule
+    case Owned
+      not src or dst
+    case Cascade
+      not dst or src
+    case Block
+      not dst or src
+    case Detach
+      true
+  end
+end
+
+function validEndpoints(src: Int, dst: Int, n: Int) returns Bool
+  ensures result == (0 <= src and src < n and 0 <= dst and dst < n)
+  return src >= 0 and dst >= 0 and src < n and dst < n
+end
+
+function validCascade(edges: Slice<CascadeEdge>, n: Int) returns Bool
+  var i = 0
+  while i < sliceLength(edges)
+    invariant 0 <= i and i <= sliceLength(edges)
+    decreases sliceLength(edges) - i
+    let e = sliceGet(edges, i)
+    if not validEndpoints(e.source, e.target, n)
+      return false
+    end
+    i = i + 1
+  end
+  return true
+end
+
+function allowed(deleted: Slice<Bool>, edge: CascadeEdge) returns Bool
+  requires edge.source >= 0 and edge.source < sliceLength(deleted)
+  requires edge.target >= 0 and edge.target < sliceLength(deleted)
+  return edgeAllows(edge.rule, sliceGet(deleted, edge.source), sliceGet(deleted, edge.target))
+end
+
+function closedPrefix(deleted: Slice<Bool>, edges: Slice<CascadeEdge>, count: Int) returns Bool
+  requires count >= 0 and count <= sliceLength(edges)
+  for i in 0..count
+    if not allowed(deleted, sliceGet(edges, i))
+      return false
+    end
+  end
+  return true
+end
+
+function admitCascade(deleted: Slice<Bool>, edges: Slice<CascadeEdge>) returns Option<Int>
+  requires validCascade(edges, sliceLength(deleted))
+  ensures closedPrefix(deleted, edges, unwrapOr(result, sliceLength(edges)))
+  ensures isNone(result) or not allowed(deleted, sliceGet(edges, unwrapOr(result, 0)))
+  for i in 0..sliceLength(edges)
+    if not allowed(deleted, sliceGet(edges, i))
+      return Some(i)
+    end
+  end
+  return None
+end
