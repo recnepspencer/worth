@@ -52,6 +52,8 @@ pub struct FacePick {
     pub part: EntityRef<Part>,
     #[worth(follows)]
     pub face: FollowRef<Face>,
+    #[worth(follows)]
+    pub optional: Option<FollowRef<Face>>,
 }
 
 #[entity(name = "cad.drawing")]
@@ -72,6 +74,8 @@ pub struct Dimension {
     pub part: EntityRef<Part>,
     #[worth(follows, within = part)]
     pub face: FollowRef<Face>,
+    #[worth(follows, within = part)]
+    pub optional: Option<FollowRef<Face>>,
 }
 
 #[action(name = "cad.measure", writes(FacePick, Drawing, Sheet, Dimension))]
@@ -80,10 +84,19 @@ pub fn measure(
     part: EntityRef<Part>,
     face: FollowRef<Face>,
 ) -> Result<(EntityRef<FacePick>, EntityRef<Sheet>, EntityRef<Dimension>), Error> {
-    let pick = d.insert(FacePick { part, face })?;
+    let pick = d.insert(FacePick {
+        part,
+        face,
+        optional: None,
+    })?;
     let drawing = d.insert(Drawing { revision: 0 })?;
     let sheet = d.insert(Sheet { drawing })?;
-    let dim = d.insert(Dimension { sheet, part, face })?;
+    let dim = d.insert(Dimension {
+        sheet,
+        part,
+        face,
+        optional: Some(face),
+    })?;
     Ok((pick, sheet, dim))
 }
 
@@ -160,7 +173,15 @@ fn a_split_blocks_sheet_release_until_the_faces_rejoin() -> Result<(), Box<dyn s
     let work: &CommitWork = event.work.as_deref().ok_or("missing report")?;
     assert!(work.producers_run.get("cad.build").is_some_and(|n| *n > 0));
     assert_eq!(work.global_scans, 0);
-    assert_eq!(s.pin()?.broken(Dimension::FACE, sheet)?, [dim]);
+    let split = s.pin()?;
+    assert_eq!(split.followed(pick, FacePick::OPTIONAL)?, None);
+    assert!(split.broken(FacePick::OPTIONAL, part)?.is_empty());
+    assert_eq!(split.broken(Dimension::FACE, sheet)?, [dim]);
+    assert_eq!(split.broken(Dimension::OPTIONAL, sheet)?, [dim]);
+    assert_eq!(
+        split.followed(dim, Dimension::OPTIONAL)?,
+        Some(split.followed(dim, Dimension::FACE)?)
+    );
     let err = s
         .act(Release { sheet })
         .err()

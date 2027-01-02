@@ -404,7 +404,7 @@ pub(crate) fn emit_row(
         if field.follow {
             let standing = format!("{field_name}_standing");
             standings.push(quote! {
-                ::worth_query_decl::lowering::FieldDecl::of::<::worth_query_decl::NameStanding>(#standing)
+                ::worth_query_decl::lowering::FieldDecl::of::<<#field_ty as ::worth_query_decl::lowering::NameField>::Standing>(#standing)
                     #disclosure .standing_for(#index).check_name()
             });
             // Only the host writes the standing of a followed name.

@@ -51,8 +51,8 @@ pub use crate::naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, Wor
 pub use crate::observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use crate::parts::{FamilyAnswer, FamilyPart, Packed, PartKey, PartLayout};
 pub use crate::pending::{
-    EmittedEntity, EmittedNames, Endpoint, KeyReach, New, OwnerKeyed, PendingRow, SubjectKeyed,
-    Target, UnboundRelation,
+    EmittedEntity, EmittedNames, Endpoint, FollowField, KeyReach, New, OwnerKeyed, PendingRow,
+    SubjectKeyed, Target, UnboundRelation,
 };
 pub use crate::probe::{
     lower_interval_probe, lower_ordered_probe, lower_partitioned_spatial_probe, lower_set_probe,

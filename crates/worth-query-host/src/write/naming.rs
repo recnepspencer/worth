@@ -38,19 +38,19 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
     }
 
     /// Replace a broken selection with one of its currently visible candidates.
-    pub fn repair<E, T, I>(
+    pub fn repair<E, F, I>(
         &mut self,
         row: EntityRef<E>,
-        field: worth_query_decl::lowering::FieldRef<E, worth_query_decl::FollowRef<T>, I>,
-        candidate: EntityRef<T>,
+        field: worth_query_decl::lowering::FieldRef<E, F, I>,
+        candidate: EntityRef<F::Target>,
     ) -> Result<(), Error>
     where
         E: worth_query_decl::lowering::Follows<I>,
-        T: worth_query_decl::lowering::EmittedEntity,
+        F: worth_query_decl::lowering::FollowField,
         I: super::rows::Settable<E, A>,
-        P: Declares<Entity, E> + Declares<Entity, T>,
+        P: Declares<Entity, E> + Declares<Entity, F::Target>,
     {
-        use worth_query_decl::lowering::{EmittedNames, FieldType};
+        use worth_query_decl::lowering::FieldType;
         use worth_value::Value;
         let layout = self.inner.core.lowered.layout(row.id().table())?;
         let (standing, _, _) = layout
@@ -72,16 +72,12 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
         {
             return Err(invalid());
         }
-        let scheme = self.inner.core.lowered.typed_scheme::<EmittedNames<T>>()?;
+        let scheme = self.inner.core.lowered.typed_scheme::<F::Scheme>()?;
         let chosen = self
             .inner
             .tx
             .repair_candidate(**name, candidate.id(), scheme)?;
-        self.set(
-            row,
-            field,
-            worth_query_decl::FollowRef::from_value(&Value::name(chosen))?,
-        )
+        self.set(row, field, F::from_value(&Value::name(chosen))?)
     }
 
     /// Require every registered `#[worth(follows)]` field for this immediate
@@ -121,18 +117,18 @@ impl<P: worth_query_decl::lowering::ProgramScope, A> Draft<'_, P, A> {
     /// including at publication of this action's settled destination.
     pub fn unbroken<
         E,
-        T: worth_query_decl::lowering::EmittedEntity,
+        F: worth_query_decl::lowering::FollowField,
         I: worth_query_decl::lowering::FieldMarker + 'static,
     >(
         &mut self,
-        _: worth_query_decl::lowering::FieldRef<E, worth_query_decl::FollowRef<T>, I>,
+        _: worth_query_decl::lowering::FieldRef<E, F, I>,
         owner: EntityRef<E::Owner>,
     ) -> Result<(), Error>
     where
         E: worth_query_decl::lowering::ClassChild + worth_query_decl::lowering::Follows<I>,
         P: Declares<Entity, E> + Declares<Entity, E::Owner>,
     {
-        self.require_unbroken_inner::<worth_query_decl::lowering::FieldRef<E, worth_query_decl::FollowRef<T>, I>, _>(owner)
+        self.require_unbroken_inner::<worth_query_decl::lowering::FieldRef<E, F, I>, _>(owner)
     }
 
     #[inline]

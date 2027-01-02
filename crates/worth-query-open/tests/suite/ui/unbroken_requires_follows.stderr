@@ -1,15 +1,46 @@
-error[E0308]: mismatched types
+error[E0277]: a followed field requires FollowRef<T> or Option<FollowRef<T>>
  --> tests/suite/ui/unbroken_requires_follows.rs:8:28
   |
 8 |     let _ = draft.unbroken(Page::NEXT, book);
-  |                   -------- ^^^^^^^^^^ expected `FieldRef<_, FollowRef<_>, _>`, found `FieldRef<Page, EntityRef<Page>, _>`
+  |                   -------- ^^^^^^^^^^ the trait `FollowField` is not implemented for `EntityRef<addresses::Page>`
   |                   |
-  |                   arguments to this method are incorrect
+  |                   required by a bound introduced by this call
   |
-  = note: expected struct `FieldRef<_, FollowRef<_>, _>`
-             found struct `FieldRef<addresses::Page, EntityRef<addresses::Page>, PageNextField>`
-note: method defined here
+help: the following other types implement trait `FollowField`
+ --> $WORKSPACE/crates/worth-query-decl/src/pending/follows.rs
+  |
+  | impl<E: EmittedEntity> FollowField for FollowRef<E> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FollowRef<E>`
+...
+  | impl<E: EmittedEntity> FollowField for Option<FollowRef<E>> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<FollowRef<E>>`
+note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::unbroken`
  --> $WORKSPACE/crates/worth-query-host/src/write/naming.rs
   |
   |     pub fn unbroken<
-  |            ^^^^^^^^
+  |            -------- required by a bound in this associated function
+  |         E,
+  |         F: worth_query_decl::lowering::FollowField,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::unbroken`
+
+error[E0277]: this field requires #[worth(follows)]
+ --> tests/suite/ui/unbroken_requires_follows.rs:8:28
+  |
+8 |     let _ = draft.unbroken(Page::NEXT, book);
+  |                   -------- ^^^^^^^^^^ unsatisfied trait bound
+  |                   |
+  |                   required by a bound introduced by this call
+  |
+help: the trait `Follows<PageNextField>` is not implemented for `addresses::Page`
+ --> tests/suite/ui/../compile_fences/addresses.rs
+  |
+  | pub struct Page {
+  | ^^^^^^^^^^^^^^^
+note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::unbroken`
+ --> $WORKSPACE/crates/worth-query-host/src/write/naming.rs
+  |
+  |     pub fn unbroken<
+  |            -------- required by a bound in this associated function
+...
+  |         E: worth_query_decl::lowering::ClassChild + worth_query_decl::lowering::Follows<I>,
+  |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::unbroken`

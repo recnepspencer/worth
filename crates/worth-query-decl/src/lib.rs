@@ -114,7 +114,7 @@ pub use worth_value::{BigInt, CanonicalF64, CivilDate, Decimal, ExactSum, Secret
 pub use answer::EvidenceRef;
 pub use decl::NamedRef;
 pub use handles::{EntityRef, Principal};
-pub use pending::FollowRef;
+pub use pending::{FollowRef, Followed};
 pub use worth_id::EntityId;
 
 // --- Authorization & program (16) ---

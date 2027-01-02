@@ -52,7 +52,7 @@ pub mod platform {
         Composes, Contains, Declares, Departures, Disclosed, DisclosedField, Disputes,
         EarlierPresence, Emits, EmittedEntity, Endpoint, Entity, EntityDecl, EvaluatesField,
         FamilyAnswer, FamilyPart, FieldDecl, FieldId, FieldMarker, FieldRef, FieldType,
-        FieldWriter, Follows, Footprint, FreshAuthentication, GateReads, GraphLaw,
+        FieldWriter, FollowField, Follows, Footprint, FreshAuthentication, GateReads, GraphLaw,
         IdentifiableRelation, Includes, Index, InsertRow, InvariantScope, JoinEnd, Latest,
         MemberAddress, NameField, Naming, New, NoRefusal, PageSpec, PairProducer, PendingRow,
         PersistentNameId, PolicyGate, Prior, Probes, ProbesEarlier, Producer, ProgramScope,

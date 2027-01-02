@@ -254,13 +254,15 @@ pub(crate) fn visible_pick(
     {
         return Ok(false);
     }
-    let Some(link) = schema.pick_link(field.source) else {
-        return Ok(true);
-    };
-    let Some(owner) = candidate.pick_owner(id, link)? else {
-        return Ok(false);
-    };
-    disclose(owner, candidate, crate::rows::PRESENCE)
+    for &link in schema.pick_links(field.source) {
+        let Some(owner) = candidate.pick_owner(id, link)? else {
+            return Ok(false);
+        };
+        if !disclose(owner, candidate, crate::rows::PRESENCE)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Decide the whole policy in declaration order before selecting a witness.

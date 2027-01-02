@@ -14,7 +14,7 @@ mod dispatch;
 mod fetch;
 mod fold;
 mod names;
-pub use names::Followed;
+pub use worth_query_decl::Followed;
 mod pairs;
 mod paths;
 mod refusal;

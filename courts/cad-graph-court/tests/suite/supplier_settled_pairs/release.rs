@@ -1,4 +1,8 @@
 //! One body, two generating features and independently authored selections.
+mod movements;
+mod optional;
+use optional::*;
+
 use super::faces::FaceKey;
 use super::*;
 use worth::open::HomeBuilder;
@@ -23,6 +27,8 @@ pub enum Geometry {
     Split = 7,
     Duplicate = 8,
     Repeated = 9,
+    ManualPlan = 10,
+    ThreeWaySplit = 11,
 }
 
 #[derive(WorthEntity)]
@@ -36,6 +42,7 @@ pub struct Feature {
 #[worth(name = "release.face", disclosed_with = Body, via = body, emitted, key(FaceKey))]
 pub struct Face {
     pub body: EntityRef<Body>,
+    #[worth(public_projection)]
     pub number: u64,
 }
 
@@ -64,7 +71,8 @@ pub fn build(
     rows: &mut RowSet<Build>,
 ) -> Result<u64, Unproduced> {
     let mut emit = |number| rows.put(FaceKey(number), NewFace { number });
-    match r.read_field(feature, Feature::GEOMETRY)? {
+    let geometry = r.read_field(feature, Feature::GEOMETRY)?;
+    match geometry {
         Geometry::Edge => emit(1)?.renewable_birth(&FaceKey(100))?,
         Geometry::Limit => {
             emit(2)?;
@@ -73,9 +81,19 @@ pub fn build(
         Geometry::Trimmed => emit(3)?.kept_from(FaceKey(1))?,
         Geometry::Absorbed => emit(3)?.merge_keeping(FaceKey(1), &[FaceKey(2)])?,
         Geometry::Restored => emit(4)?.renewable_birth(&FaceKey(100))?,
-        Geometry::Split => {
+        Geometry::ManualPlan => {
+            use worth::open::advanced_naming::NamePlan;
+            type Scheme = <FollowRef<Face> as worth::platform::NameField>::Scheme;
+            let slot = emit(7)?;
+            let plan = NamePlan::birth::<Scheme>(&FaceKey(7));
+            assert!(rows.name(slot, plan).is_err());
+        }
+        Geometry::Split | Geometry::ThreeWaySplit => {
             emit(5)?.split_from(FaceKey(2))?;
             emit(6)?.split_from(FaceKey(2))?;
+            if matches!(geometry, Geometry::ThreeWaySplit) {
+                emit(7)?.split_from(FaceKey(2))?;
+            }
         }
         Geometry::Duplicate => {
             emit(8)?;
@@ -213,7 +231,8 @@ program! {
     name: "release.program",
     declare: [Body, Feature, Face, Faces, Callout, PointsAt, Label, Request,
               FacePick, MatePick, Build, Start, Pick, Reshape, Publish, PublishFromPick,
-              Repair, Clean, Released],
+              Repair, Clean, Released, Locator, Sheet, Dimension, Annotate, SelectFace,
+              FixSelection, ReleaseSheet, Locate, Measure, Report, Selected],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -371,6 +390,27 @@ fn a_pick_cannot_stand_in_for_its_disclosure_owner() {
 }
 
 #[test]
+fn a_caught_manual_name_on_a_followed_table_still_refuses_publication() {
+    let home = open(&RamDisk::new());
+    let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
+    let drawing = Drawing::new(&user);
+    let before = user.branch_head().unwrap();
+    let error = user
+        .act(drawing.edit(Geometry::ManualPlan, Geometry::Limit))
+        .unwrap_err();
+    assert_eq!(
+        error.producer_defect(),
+        Some((
+            "release.build",
+            drawing.edge.id(),
+            worth::platform::host::ProducerDefect::InvalidEmission
+        )),
+        "{error:?}"
+    );
+    assert_eq!(user.branch_head().unwrap(), before);
+}
+
+#[test]
 fn caught_keeper_errors_poison_the_complete_batch() {
     let home = open(&RamDisk::new());
     let (_, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
@@ -489,56 +529,6 @@ fn a_sensitive_broken_mate_gives_no_witness_to_a_release_writer() {
     })
     .unwrap();
     vendor.act(drawing.release()).unwrap();
-}
-
-#[test]
-fn protected_destinations_recheck_old_breaks_after_reopen_and_on_revert() {
-    for diverge in [false, true] {
-        let disk = RamDisk::new();
-        let home = open(&disk);
-        let (id, user) = grant_user(&home, "designer", ADMIN_RIGHTS, &ALL_SUPPLIERS);
-        let drawing = Drawing::new(&user);
-        let released = user.branches().create("released").unwrap();
-        if diverge {
-            user.branches().switch(released).unwrap();
-            user.act(drawing.release()).unwrap();
-            user.branches().switch(MAIN).unwrap();
-        }
-        user.act(drawing.edit(Geometry::Edge, Geometry::Split))
-            .unwrap();
-        // The last source commit doesn't touch the broken mate or its feature.
-        user.act(drawing.edit(Geometry::Trimmed, Geometry::Split))
-            .unwrap();
-        OpsHome::new(&home).checkpoint().unwrap();
-        drop(user);
-        home.close().unwrap();
-        drop(home);
-        let home = open(&disk);
-        let user = home.session(id).unwrap();
-        let branches = user.branches();
-        let witness = |e: Error| {
-            assert_eq!(e.spec().gate_reason, Some("broken_reference"), "{e:?}");
-            assert_eq!(e.spec().gate_subject, Some(drawing.mate.id()));
-        };
-        witness(user.act(drawing.release()).unwrap_err());
-        branches.switch(released).unwrap();
-        let before = user.branch_head().unwrap();
-        witness(branches.merge_branch(MAIN, None, None).unwrap_err());
-        assert_eq!(user.branch_head().unwrap(), before);
-        branches.switch(MAIN).unwrap();
-        user.act(Repair {
-            mate: drawing.mate,
-            face: faces(&user)[1],
-        })
-        .unwrap();
-        let repair = user.pin().unwrap().commit();
-        branches.switch(released).unwrap();
-        branches.merge_branch(MAIN, None, None).unwrap();
-        let landed = user.pin().unwrap().commit();
-        assert_eq!(landed != repair, diverge);
-        witness(branches.revert_commit(repair).unwrap_err());
-        assert_eq!(user.pin().unwrap().commit(), landed);
-    }
 }
 
 #[test]

@@ -6,7 +6,7 @@ warning: unused import: `WorthEntity`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-error[E0277]: a named field requires FollowRef<E>, NamedRef<S> or Option<NamedRef<S>>
+error[E0277]: a named field requires FollowRef<E> or NamedRef<S>, optionally wrapped in Option
  --> tests/suite/ui/named_index.rs:8:5
   |
 8 |     target: u64,
@@ -25,6 +25,9 @@ help: the following other types implement trait `NameField`
   |
   | impl<E: EmittedEntity> NameField for FollowRef<E> {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FollowRef<E>`
+...
+  | impl<E: EmittedEntity> NameField for Option<FollowRef<E>> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<FollowRef<E>>`
 note: required by a bound in `worth_query_decl::decl::scheme::<impl FieldDecl>::named`
  --> src/decl/scheme.rs
   |

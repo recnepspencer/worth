@@ -171,14 +171,15 @@ impl<C> ProducerReads<'_, C> {
         self.ordinary(Op::Whole(R::NAME), None, |r| r.read_reduction::<R>(&group))
     }
     /// Resolve exactly the followed field granted by reads(Row::FIELD).
-    pub fn followed<E, T, I>(
+    /// An unset optional field returns `None` and tracks future assignments.
+    pub fn followed<E, F, I>(
         &mut self,
         row: EntityRef<E>,
-        field: d::lowering::FieldRef<E, d::FollowRef<T>, I>,
-    ) -> Result<crate::Followed<EntityRef<T>>, ProducerStop>
+        field: d::lowering::FieldRef<E, F, I>,
+    ) -> Result<F::Observation, ProducerStop>
     where
         E: d::lowering::Follows<I>,
-        T: d::lowering::EmittedEntity,
+        F: d::lowering::FollowField,
         C: d::lowering::ReadsField<E, I>,
     {
         self.ordinary(Op::Field(field.id()), Some(row.id()), |r| {

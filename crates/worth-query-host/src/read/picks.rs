@@ -61,9 +61,13 @@ impl<P> ReadHead<P> {
     }
 
     /// Disclosed rows with a broken selection in this field and owner partition.
-    pub fn broken<E, T: EmittedEntity, I: worth_query_decl::lowering::FieldMarker + 'static>(
+    pub fn broken<
+        E,
+        F: worth_query_decl::lowering::FollowField,
+        I: worth_query_decl::lowering::FieldMarker + 'static,
+    >(
         &self,
-        _: FieldRef<E, FollowRef<T>, I>,
+        _: FieldRef<E, F, I>,
         owner: EntityRef<E::Owner>,
     ) -> Result<Vec<EntityRef<E>>, Error>
     where
@@ -71,7 +75,7 @@ impl<P> ReadHead<P> {
         P: Declares<Entity, E> + Declares<Entity, E::Owner>,
     {
         self.inner
-            .broken_references::<FieldRef<E, FollowRef<T>, I>, _>(owner)?
+            .broken_references::<FieldRef<E, F, I>, _>(owner)?
             .into_iter()
             .map(|hit| Ok(EntityRef::new(hit.row)?))
             .collect()
@@ -245,7 +249,9 @@ impl super::PinnedCore {
         })
     }
 }
-pub(super) fn followed<T: WorthEntity>(picked: Picked<T>) -> super::Followed<EntityRef<T>> {
+pub(super) fn followed<F: worth_query_decl::lowering::FollowField>(
+    picked: Picked<F::Target>,
+) -> F::Observation {
     use super::Followed;
     match picked {
         Picked::Holder(id) => Followed::Live(id),
@@ -254,6 +260,8 @@ pub(super) fn followed<T: WorthEntity>(picked: Picked<T>) -> super::Followed<Ent
             Followed::Broken { candidates }
         }
         Picked::Gone => Followed::Retired,
-        Picked::Cleared | Picked::Withheld => Followed::Withheld,
+        Picked::Cleared => return F::EMPTY,
+        Picked::Withheld => Followed::Withheld,
     }
+    .into()
 }

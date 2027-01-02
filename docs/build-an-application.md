@@ -694,6 +694,23 @@ Resolve a pick with `pin.followed(pick, FacePick::FACE)?`. For
 `writes(FacePick::FACE)`. Never select a candidate automatically.
 `Retired` means there is no survivor. `Withheld` hides the answer.
 
+For a selection the user can leave empty, declare `face: Option<FollowRef<Face>>`
+with either `#[worth(follows)]` or `#[worth(follows, within = part)]`. This
+also works in a structural class. Pins, generated cursor getters such as
+`face_followed()`, and `reads.followed` return `Option<Followed<EntityRef<Face>>>`.
+A disclosed empty selection returns `None`. A hidden answer returns
+`Some(Followed::Withheld)`, with no candidates or count.
+
+Use `draft.set(pick, FacePick::FACE, Some(selection))?` to assign a live
+selection or replace a retired one. Use `draft.repair` only to choose a
+current split candidate. Clearing with `draft.set(pick, FacePick::FACE, None)?`
+removes the obligation, even after a split or retirement. Empty fields pass
+the release checks and are omitted from `pin.broken`.
+
+A settled producer reading a `within` pick must read it on its own subject.
+Its scalar output and downstream scalar outputs require sight of the linked
+owner. Row and link emissions cannot carry that additional disclosure check.
+
 To check just one field, call `draft.unbroken(Dimension::FACE, sheet)?`.
 The release action requires an installed policy declaring `AllFollows`. Assembly
 installs one automatically for followed fields if none declares it.
