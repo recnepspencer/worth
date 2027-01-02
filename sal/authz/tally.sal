@@ -1,0 +1,35 @@
+-- ── tally.rs ────────────────────────────────────────────────────────────────
+
+function tallyUnion(a: Tally, b: Tally) returns Tally
+  return Tally(
+    allow: rightsUnion(a.allow, b.allow),
+    deny: rightsUnion(a.deny, b.deny),
+    conflict: rightsUnion(a.conflict, b.conflict)
+  )
+end
+
+function branchRowShare(branch: Tally) returns Tally
+  ensures rightsNone(result.allow)
+  return Tally(allow: emptyRights(), deny: branch.deny, conflict: branch.conflict)
+end
+
+function approvalHolds(allowed: Bool, separate: Bool, excluded: Option<Bool>) returns Option<Bool>
+  if not allowed
+    return Some(false)
+  else if separate
+    return excluded
+  else
+    return Some(true)
+  end
+end
+
+function quorumTally(holding: UInt64, needed: UInt64, unknown: Bool) returns Option<Bool>
+  if holding >= needed
+    return Some(true)
+  else if unknown
+    return None
+  else
+    return Some(false)
+  end
+end
+

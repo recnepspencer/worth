@@ -1,0 +1,19 @@
+-- ── budget.rs ───────────────────────────────────────────────────────────────
+
+function chargeRoot(budget: UInt64) returns Option<UInt64>
+  if budget >= 1
+    return Some(1)
+  else
+    return None
+  end
+end
+
+function charge(budget: UInt64, charged: UInt64, cost: UInt64) returns Option<UInt64>
+  requires charged <= budget
+  if cost <= budget - charged
+    return Some(charged + cost)
+  else
+    return None
+  end
+end
+
