@@ -544,3 +544,193 @@ fn a_second_eviction_invalidates_an_in_flight_comparison_of_a_shared_ancestor() 
     graph.counts();
     assert!(!graph.confirm(root.id(), at, token));
 }
+
+#[test]
+fn an_answer_lookup_round_trips_beside_disclosure_witnesses() {
+    use std::collections::BTreeSet;
+    use worth_id::{CommitId, ScopeKey};
+    use worth_relational::{
+        memo_metadata, memo_row, DirectDisclosure, MemoDeadline, MemoWitness, MAIN,
+    };
+    use worth_value::Value;
+
+    let subject = EntityId::new(TABLE, 1, 1);
+    for selected in [false, true] {
+        let reads = record(1, |_| Read::Witness {
+            subject,
+            table: TABLE,
+            selected,
+        });
+        for n in 0..=2 {
+            for domain in 0..=2 {
+                let witnesses: BTreeSet<_> = (0..n)
+                    .map(|i| MemoWitness {
+                        entity: EntityId::new(TABLE, i + 1, 1),
+                        scope: ScopeKey::DEFAULT,
+                        needed: (3, (1..=domain).collect()),
+                    })
+                    .collect();
+                for own in 0..=witnesses.len() {
+                    for deadline in [None, Some(MemoDeadline::Row(subject))] {
+                        let deadlines: BTreeSet<_> = deadline.into_iter().collect();
+                        let direct = DirectDisclosure {
+                            witnesses: witnesses.iter().take(own).cloned().collect(),
+                            deadlines: deadlines.clone(),
+                        };
+                        let row = memo_row(
+                            (&[1; 32], MAIN, CommitId::from_bytes([2; 32])),
+                            ([3; 32], "status"),
+                            &Value::Bool(selected),
+                            (&BTreeSet::new(), &witnesses, &deadlines, Some(&direct)),
+                            &reads,
+                            None,
+                        )
+                        .unwrap();
+                        let decoded = memo_metadata(&|_| None, &|_, _| None, &row[5..], None)
+                            .unwrap()
+                            .unwrap();
+                        assert_eq!(decoded.reads.reads(), reads.reads());
+                        assert!(decoded.witnesses == witnesses);
+                        assert!(decoded.direct.witnesses == direct.witnesses);
+                        assert!(decoded.deadline_sources == deadlines);
+                        assert!(decoded.direct.deadlines == direct.deadlines);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_observation_round_trips_as_the_first_read() {
+    use worth_relational::{memo_metadata, RecipeStamp, ResolutionSelection};
+    use worth_value::{PersistentNameId, RawBytes};
+
+    let row = EntityId::new(TABLE, 2, 1);
+    let name = PersistentNameId::from_bytes([5; 32]);
+    let recipe = RecipeStamp {
+        name: "height",
+        version: 1,
+        output: ("size", 1),
+        schema: 7,
+    };
+    for read in [
+        Read::Asked {
+            recipe,
+            question: RawBytes::from_array(&[1]),
+            answer_digest: [2; 32],
+        },
+        Read::Resolution(name, ResolutionSelection::Exact),
+        Read::HeldName(row),
+        Read::Lineage(name, 3),
+        Read::Witness {
+            subject: row,
+            table: TABLE,
+            selected: true,
+        },
+        Read::Group {
+            table: TABLE,
+            aspect: HEIGHT,
+            owner: row,
+            key: vec![1],
+        },
+        Read::Row {
+            row,
+            aspects: Whole,
+        },
+        Read::Neighbours {
+            relation: 1,
+            owner: row,
+            incoming: true,
+            limit: 2,
+        },
+        Read::NeighbourBatch {
+            relation: 1,
+            sources: vec![row],
+            incoming: false,
+            limit: 1,
+            projected: Whole,
+            target: TABLE,
+        },
+        Read::Output {
+            producer: "height",
+            row,
+            aspect: HEIGHT,
+        },
+        Read::Area {
+            aspect: HEIGHT,
+            partition: vec![1],
+            corners: ([0; 3], [1; 3]),
+            index: "height",
+            table: TABLE,
+            operands: vec![2],
+            projected: Whole,
+        },
+        Read::Query {
+            selector: "height",
+            table: TABLE,
+            operands: vec![3],
+            projected: Whole,
+        },
+        Read::Coverage {
+            producer: "height",
+            partition: Some((0, row)),
+            routes: page(Some(row)),
+        },
+        Read::Index {
+            index: "height",
+            table: TABLE,
+            projected: Whole,
+        },
+        Read::Table {
+            table: TABLE,
+            aspects: Whole,
+            outputs: [HEIGHT].into(),
+        },
+        Read::Relation { relation: 1 },
+        Read::Pairs {
+            producer: "height",
+            routes: page(Some(row)),
+            operands: vec![4],
+        },
+    ] {
+        let wire = record(1, |_| read.clone())
+            .evidence(&Default::default())
+            .unwrap();
+        let decoded = memo_metadata(
+            &|name| (name == recipe.name).then_some(recipe),
+            &|_, name| (name == "height").then_some("height"),
+            &wire,
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(decoded.reads.reads(), [read]);
+    }
+}
+
+#[test]
+fn malformed_witnesses_are_corrupt() {
+    use worth_value::Value::{Bool, Entity, Int, Text, UInt};
+    let row = Entity(EntityId::new(TABLE, 1, 1));
+    for fields in [
+        vec![row.clone(), UInt(7)],
+        vec![row.clone(), UInt(7), Int(1)],
+        vec![row.clone(), UInt(7), UInt(1)],
+        vec![row.clone(), UInt(7), UInt(1), UInt(1)],
+        vec![row.clone(), UInt(7), UInt(1), Bool(false)],
+        vec![row.clone(), Bool(true), Bool(false)],
+        vec![row, UInt(u64::MAX), Bool(true)],
+        vec![UInt(1), UInt(7), Bool(true)],
+    ] {
+        let mut wire = vec![UInt(0), Text("witness".into())];
+        wire.extend(fields);
+        assert!(
+            matches!(
+                worth_relational::memo_metadata(&|_| None, &|_, _| None, &wire, None),
+                Err(worth_relational::Error::Corrupt("memo dependencies"))
+            ),
+            "{wire:?}"
+        );
+    }
+}

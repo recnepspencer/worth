@@ -208,6 +208,9 @@ pub fn memo_metadata(
     let mut witnesses = BTreeSet::new();
     let mut direct = DirectDisclosure::default();
     loop {
+        if fields.at_answer_lookup() {
+            break;
+        }
         let own = fields.tagged("witness");
         if !own && !fields.tagged("inherited") {
             break;

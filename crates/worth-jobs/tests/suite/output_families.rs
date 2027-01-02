@@ -240,4 +240,5 @@ fn stage(s: &Staging, keys: &[u64], per_pack: usize) -> Test<(JobLeaseToken, Vec
 }
 
 mod publication;
+pub(super) mod recalled_fields;
 mod recovery;

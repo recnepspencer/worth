@@ -33,7 +33,7 @@ pub struct Part {
     color: u64,
     area: SpatialBox<2>,
     #[worth(valid_until)]
-    until: Timestamp,
+    until: Option<Timestamp>,
 }
 
 #[derive(WorthIndex)]
@@ -148,6 +148,11 @@ pub enum InspectOp {
     RequestBatchMeasurement {
         batch: EntityRef<Batch>,
     } = 11,
+    SetBatchCount {
+        batch: EntityRef<Batch>,
+        count: u64,
+    } = 12,
+    InsertPermanentPart = 13,
 }
 
 pub type InspectionIdentities = (
@@ -193,6 +198,11 @@ pub fn edit(
 ) -> Result<InspectionIdentities, Error> {
     let mut out = EditOut::default();
     match op {
+        InspectOp::SetBatchCount { batch, count } => d.set(batch, Batch::COUNT, count)?,
+        InspectOp::InsertPermanentPart => out.parts.try_push(d.insert(Part {
+            until: None,
+            ..part()
+        })?)?,
         InspectOp::InsertPart => out.parts.try_push(d.insert(part())?)?,
         InspectOp::InsertPartKeyed { key } => {
             out.parts.try_push(d.insert_keyed(&TextKey(key), part())?)?;
@@ -258,7 +268,7 @@ worth_program! {
     name: "inspection",
     resources: [Interlude],
 
-    declare: [current_answer::SyncValue, current_answer::ErpSync, current_answer::RequestSync, current_answer::MarkSync, current_answer::SyncStatus, Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, BatchStanding, Link],
+    declare: [current_answer::SyncValue, current_answer::ErpSync, current_answer::RequestSync, current_answer::MarkSync, current_answer::SyncStatus, current_answer::StatusReport, current_answer::RequestReport, Nearby, Part, Station, Measurement, Connections, Batch, BatchMeasurement, Edit, RequestMeasurement, RequestConnections, RequestBatchMeasurement, Joined, Measure, Links, BatchLength, BatchStanding, Link],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -274,7 +284,7 @@ fn part() -> Part {
         length: 7,
         color: 0,
         area: area(8.),
-        until: Timestamp::from_unix_micros(1_000_002),
+        until: Some(Timestamp::from_unix_micros(1_000_002)),
     }
 }
 

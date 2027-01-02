@@ -33,7 +33,8 @@ use super::input_blobs::witnessed::{self, JointFile, JointFiles, ReadJoint, Sour
 use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
 use super::output_families::{
-    tiled, Field, Fields, Grid, ImportField, Solve, Tile, Tiles, Unlimited,
+    recalled_fields::FieldBytes, tiled, Field, Fields, Grid, ImportField, Solve, Tile, Tiles,
+    Unlimited,
 };
 use super::staging_world::{Extract, Import, Single};
 use super::worker_control::{Archive, Artifact, Export, Scan};
@@ -554,7 +555,7 @@ worth_program! {
         FileQuote, RequestJob, AskUnsentRendering, AskStagedAndDirect, AskAbortedRender,
         ProbeForeignGrant, AttachArtifact, ClearArtifact, AttachRestricted,
         SetQuoteNumber, SetQuoteWanted, ReleaseTiles, Print, PrintCaseOf,
-        JobRun, Renderings, Fields, Tiles,
+        JobRun, Renderings, Fields, Tiles, FieldBytes,
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>,
         JobDispatch<Export>, JobDispatch<Proof>, JobDispatch<Extract>, JobDispatch<Import>,
         JobDispatch<Single>, JobDispatch<Unlimited>,
