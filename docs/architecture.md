@@ -1556,6 +1556,17 @@ declaration once and keeps predecessors to explain a refusal from the
 root. A custom extractor cannot certify a structural key. The walk
 examines declarations only. Editing one class does not scan other classes.
 
+The walk follows path and pair producers through their inputs and settled
+rows. Only the engine-filled key fields of a structural settled row may
+carry references. A pair can therefore use `SettledRef<R>` for either end
+supplied by an earlier settlement, including a pair of pairs. Assembly
+refuses reference payloads even when optional, and a join cannot bring
+an ordinary root into the class.
+
+A producer may return `RankedFootprint` in a structural class only when
+a ranked stage names that producer in `footprint =`. This admits the
+scheduling output without making it a structural record field.
+
 The declaration binding distinguishes structural layouts and label read
 sets on reopen. Required producers check tracked label reads before
 returning a value. Memo footprints and explicit pair and path inputs must
